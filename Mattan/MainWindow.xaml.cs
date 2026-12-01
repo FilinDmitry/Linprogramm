@@ -12,6 +12,7 @@ namespace Mattan
 {
     public partial class MainWindow : Window
     {
+        private SimplexResult lastResult = null;
         public MainWindow()
         {
             InitializeComponent();
@@ -136,8 +137,6 @@ namespace Mattan
                         answer += $"x{i + 1} = {Math.Round(result.X[i], 4)}, ";
                     answer += $"F = {Math.Round(result.MaxValue, 4)}";
                     MessageBox.Show(answer, "Решение найдено", MessageBoxButton.OK, MessageBoxImage.Information);
-
-                    ExportToExcel(obj, matrix, signs, isMax, result); // Автоматический экспорт ответа
                 }
                 else
                 {
@@ -149,7 +148,6 @@ namespace Mattan
                 MessageBox.Show("Ошибка: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
-
         private double GetValue(string tag)
         {
             var controls = ObjectivePanel.Children.Cast<UIElement>()
@@ -160,68 +158,6 @@ namespace Mattan
                 return val;
             return 0;
         }
-
-        // --- Импорт из Excel ---
-        private void ImportExcel(string filePath)
-        {
-            Excel.Application app = null;
-            Excel.Workbook wb = null;
-            Excel.Worksheet ws = null;
-            try
-            {
-                app = new Excel.Application { Visible = false };
-                wb = app.Workbooks.Open(filePath);
-                ws = (Excel.Worksheet)wb.Sheets[1];
-                Excel.Range used = ws.UsedRange;
-
-                int rows = used.Rows.Count;
-                int cols = used.Columns.Count;
-
-                // В вашем примере (скрин 3) 4 колонки: 3 переменные и RHS. 5 строк - это ограничения.
-                // Предполагаем, что первая строка - это коэффициенты целевой функции (без RHS).
-                int varsCount = cols - 1;
-                int consCount = rows;
-
-                if (varsCount < 1 || consCount < 1) throw new Exception("Неверный формат таблицы.");
-
-                VarsCb.SelectedIndex = varsCount - 1;
-                ConsCb.SelectedIndex = consCount - 1;
-                BuildUI();
-
-                // Читаем целевую функцию (1-я строка)
-                for (int j = 0; j < varsCount; j++)
-                {
-                    var tb = ObjectivePanel.Children.OfType<TextBox>().FirstOrDefault(c => c.Tag.ToString() == $"Obj_{j}");
-                    if (tb != null) tb.Text = used.Cells[1, j + 1].Value?.ToString() ?? "0";
-                }
-
-                // Читаем ограничения (со 2-й строки)
-                for (int i = 0; i < consCount; i++)
-                {
-                    for (int j = 0; j < varsCount; j++)
-                    {
-                        var tb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>().FirstOrDefault(c => c.Tag.ToString() == $"Cons_{i}_{j}");
-                        if (tb != null) tb.Text = used.Cells[i + 1, j + 1].Value?.ToString() ?? "0";
-                    }
-                    var rhsTb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>().FirstOrDefault(c => c.Tag.ToString() == $"RHS_{i}");
-                    if (rhsTb != null) rhsTb.Text = used.Cells[i + 1, cols].Value?.ToString() ?? "0";
-                }
-
-                MessageBox.Show("Импорт завершен успешно.", "Успех", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Ошибка импорта: " + ex.Message);
-            }
-            finally
-            {
-                if (wb != null) { wb.Close(false); Marshal.ReleaseComObject(wb); }
-                if (app != null) { app.Quit(); Marshal.ReleaseComObject(app); }
-                GC.Collect(); GC.WaitForPendingFinalizers();
-            }
-        }
-
-        // --- Экспорт в Excel ---
         private void ExportToExcel(double[] obj, double[,] matrix, string[] signs, bool isMax, SimplexResult result)
         {
             var dlg = new Microsoft.Win32.SaveFileDialog
@@ -287,156 +223,186 @@ namespace Mattan
                 GC.Collect(); GC.WaitForPendingFinalizers();
             }
         }
-    }
-
-    // ==========================================
-    // Класс для решения ЗЛП симплекс-методом
-    // ==========================================
-    public class SimplexResult
-    {
-        public bool Success { get; set; }
-        public double[] X { get; set; }
-        public double MaxValue { get; set; }
-        public string Message { get; set; }
-    }
-
-    public static class SimplexSolver
-    {
-        public static SimplexResult Solve(double[] c, double[,] A, string[] signs, bool isMax)
+        private void ImportBtn_Click(object sender, RoutedEventArgs e)
         {
-            int m = A.GetLength(0); // ограничения
-            int n = c.Length;       // переменные
-
-            // Если задача на минимум, умножаем целевую функцию на -1
-            double[] cMod = (double[])c.Clone();
-            if (!isMax)
-                for (int i = 0; i < n; i++) cMod[i] = -cMod[i];
-
-            // Считаем количество дополнительных переменных (slacks/artificials)
-            int slackCount = 0;
-            for (int i = 0; i < m; i++)
-                if (signs[i] != "=") slackCount++;
-
-            int totalVars = n + slackCount;
-            double[,] tableau = new double[m + 1, totalVars + 1];
-
-            // Заполняем матрицу ограничений
-            int sIndex = n;
-            for (int i = 0; i < m; i++)
+            var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                for (int j = 0; j < n; j++)
-                    tableau[i, j] = A[i, j];
-
-                if (signs[i] == "<=")
-                {
-                    tableau[i, sIndex] = 1;
-                    tableau[i, totalVars] = A[i, n];
-                    sIndex++;
-                }
-                else if (signs[i] == ">=")
-                {
-                    // Для простоты приводим к <= умножением на -1 (если это возможно)
-                    // (В полноценном симплексе здесь нужны искусственные переменные, 
-                    // но для базового метода мы ограничимся поддержкой <= и =)
-                    for (int j = 0; j <= n; j++) tableau[i, j] *= -1;
-                    tableau[i, sIndex] = 1;
-                    tableau[i, totalVars] = A[i, n] * -1;
-                    sIndex++;
-                }
-                else if (signs[i] == "=")
-                {
-                    tableau[i, totalVars] = A[i, n];
-                }
-            }
-
-            // Целевая строка (инвертированная)
-            for (int j = 0; j < n; j++)
-                tableau[m, j] = -cMod[j];
-
-            // Базовый симплекс алгоритм
-            while (true)
-            {
-                // Ищем ведущий столбец (отрицательный элемент в последней строке)
-                int pivotCol = -1;
-                double minVal = -1e-9;
-                for (int j = 0; j < totalVars; j++)
-                {
-                    if (tableau[m, j] < minVal)
-                    {
-                        minVal = tableau[m, j];
-                        pivotCol = j;
-                    }
-                }
-
-                if (pivotCol == -1) break; // Оптимальное решение найдено
-
-                // Ищем ведущую строку (правило минимального отношения)
-                int pivotRow = -1;
-                double minRatio = double.MaxValue;
-                for (int i = 0; i < m; i++)
-                {
-                    if (tableau[i, pivotCol] > 1e-9)
-                    {
-                        double ratio = tableau[i, totalVars] / tableau[i, pivotCol];
-                        if (ratio < minRatio)
-                        {
-                            minRatio = ratio;
-                            pivotRow = i;
-                        }
-                    }
-                }
-
-                if (pivotRow == -1) return new SimplexResult { Success = false, Message = "Задача не имеет решения (неограниченная область)." };
-
-                // Гауссово исключение
-                double pivotElement = tableau[pivotRow, pivotCol];
-                for (int j = 0; j <= totalVars; j++)
-                    tableau[pivotRow, j] /= pivotElement;
-
-                for (int i = 0; i <= m; i++)
-                {
-                    if (i != pivotRow)
-                    {
-                        double factor = tableau[i, pivotCol];
-                        for (int j = 0; j <= totalVars; j++)
-                            tableau[i, j] -= factor * tableau[pivotRow, j];
-                    }
-                }
-            }
-
-            // Извлекаем результаты
-            double[] x = new double[n];
-            for (int j = 0; j < n; j++)
-            {
-                bool isBasic = false;
-                int basicRow = -1;
-                for (int i = 0; i < m; i++)
-                {
-                    if (Math.Abs(tableau[i, j]) > 1e-9)
-                    {
-                        if (isBasic) { isBasic = false; break; }
-                        isBasic = true;
-                        basicRow = i;
-                    }
-                }
-                if (isBasic)
-                {
-                    x[j] = tableau[basicRow, totalVars];
-                }
-            }
-
-            // Вычисляем значение целевой функции
-            double z = 0;
-            for (int j = 0; j < n; j++)
-                z += c[j] * x[j];
-
-            return new SimplexResult
-            {
-                Success = true,
-                X = x,
-                MaxValue = z,
-                Message = "Успешно"
+                Filter = "Excel файлы (*.xlsx;*.xls)|*.xlsx;*.xls",
+                Title = "Выберите файл с задачей"
             };
+            if (dlg.ShowDialog() != true) return;
+
+            Excel.Application app = null;
+            Excel.Workbook wb = null;
+            Excel.Worksheet ws = null;
+            Excel.Range used = null;
+
+            try
+            {
+                app = new Excel.Application { Visible = false };
+                wb = app.Workbooks.Open(dlg.FileName);
+                ws = (Excel.Worksheet)wb.Sheets[1];
+                used = ws.UsedRange;
+
+                int rows = used.Rows.Count;
+                int cols = used.Columns.Count;
+
+                // 1. Определяем размерность
+                // Последний столбец всегда содержит правую часть (RHS), поэтому переменных = cols - 1
+                int varsCount = cols - 1;
+                // Первая строка - это целевая функция, поэтому ограничений = rows - 1
+                int consCount = rows - 1;
+
+                if (varsCount < 1 || consCount < 1)
+                    throw new Exception("Таблица пуста или имеет неверный формат (нужен хотя бы 1 ограничение и 1 переменная).");
+
+                // Проверка на лимиты интерфейса (в XAML у нас сейчас максимум 6)
+                if (varsCount > 6 || consCount > 6)
+                    throw new Exception("Интерфейс поддерживает максимум 6 переменных и 6 ограничений. Расширьте списки в XAML, если нужно больше.");
+
+                // Устанавливаем размерность в ComboBox и перестраиваем UI
+                VarsCb.SelectedIndex = varsCount - 1;
+                ConsCb.SelectedIndex = consCount - 1;
+                BuildUI();
+
+                // 2. Читаем целевую функцию (1-я строка)
+                for (int j = 0; j < varsCount; j++)
+                {
+                    var tb = ObjectivePanel.Children.OfType<TextBox>().FirstOrDefault(c => c.Tag?.ToString() == $"Obj_{j}");
+                    if (tb != null)
+                        tb.Text = used.Cells[1, j + 1].Value?.ToString() ?? "0";
+                }
+
+                // 3. Читаем ограничения (со 2-й строки по последнюю)
+                for (int i = 0; i < consCount; i++)
+                {
+                    // Читаем коэффициенты при переменных (столбцы A, B, C...)
+                    for (int j = 0; j < varsCount; j++)
+                    {
+                        var tb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>()
+                            .FirstOrDefault(c => c.Tag?.ToString() == $"Cons_{i}_{j}");
+
+                        // Обратите внимание на [i + 2], так как первая строка в Excel (индекс 1) - это целевая функция
+                        if (tb != null)
+                            tb.Text = used.Cells[i + 2, j + 1].Value?.ToString() ?? "0";
+                    }
+
+                    // Читаем правую часть (RHS) - последний столбец (D)
+                    var rhsTb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>()
+                        .FirstOrDefault(c => c.Tag?.ToString() == $"RHS_{i}");
+
+                    if (rhsTb != null)
+                        rhsTb.Text = used.Cells[i + 2, cols].Value?.ToString() ?? "0";
+
+                    // Знаки ограничений (<=, >=, =) в Excel не указаны, поэтому по умолчанию оставляем "<="
+                    // (При необходимости их можно поменять вручную в интерфейсе после импорта)
+                }
+
+                MessageBox.Show($"Успешно импортировано:\nПеременных: {varsCount}\nОграничений: {consCount}",
+                                "Импорт завершен", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Ошибка импорта: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (used != null) Marshal.ReleaseComObject(used);
+                if (ws != null) Marshal.ReleaseComObject(ws);
+                if (wb != null) { wb.Close(false); Marshal.ReleaseComObject(wb); }
+                if (app != null) { app.Quit(); Marshal.ReleaseComObject(app); }
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        private void ExportBtn_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Excel файлы (*.xlsx)|*.xlsx",
+                Title = "Сохранить задачу и решение",
+                FileName = "Решение_ЗЛП.xlsx"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            Excel.Application app = null;
+            Excel.Workbook wb = null;
+            Excel.Worksheet ws = null;
+
+            try
+            {
+                app = new Excel.Application { Visible = false };
+                wb = app.Workbooks.Add();
+                ws = (Excel.Worksheet)wb.Sheets[1];
+
+                int vars = VarsCb.SelectedIndex + 1;
+                int cons = ConsCb.SelectedIndex + 1;
+
+                // 1. Выгружаем целевую функцию
+                ws.Cells[1, 1] = "Целевая функция:";
+                for (int j = 0; j < vars; j++)
+                {
+                    var tb = ObjectivePanel.Children.OfType<TextBox>().FirstOrDefault(c => c.Tag?.ToString() == $"Obj_{j}");
+                    ws.Cells[1, j + 2] = tb?.Text ?? "0";
+                }
+
+                ComboBox minMax = ObjectivePanel.Children.OfType<ComboBox>().FirstOrDefault(c => c.Tag?.ToString() == "MinMax");
+                ws.Cells[1, vars + 2] = minMax?.SelectedItem?.ToString() ?? "max";
+
+                // 2. Выгружаем ограничения
+                ws.Cells[3, 1] = "Ограничения:";
+                for (int i = 0; i < cons; i++)
+                {
+                    for (int j = 0; j < vars; j++)
+                    {
+                        var tb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>()
+                            .FirstOrDefault(c => c.Tag?.ToString() == $"Cons_{i}_{j}");
+                        ws.Cells[i + 4, j + 1] = tb?.Text ?? "0";
+                    }
+
+                    var signCb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<ComboBox>().First();
+                    ws.Cells[i + 4, vars + 1] = signCb.SelectedItem?.ToString() ?? "<=";
+
+                    var rhsTb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>()
+                        .FirstOrDefault(c => c.Tag?.ToString() == $"RHS_{i}");
+                    ws.Cells[i + 4, vars + 2] = rhsTb?.Text ?? "0";
+                }
+                int ansRow = cons + 6;
+                ws.Cells[ansRow, 1] = "Ответ:";
+
+                if (lastResult != null && lastResult.Success)
+                {
+                    for (int j = 0; j < vars; j++)
+                    {
+                        ws.Cells[ansRow + 1, j + 1] = $"x{j + 1} =";
+                        ws.Cells[ansRow + 1, j + 2] = Math.Round(lastResult.X[j], 4);
+                    }
+                    ws.Cells[ansRow + 2, 1] = "F =";
+                    ws.Cells[ansRow + 2, 2] = Math.Round(lastResult.MaxValue, 4);
+                }
+                else
+                {
+                    ws.Cells[ansRow + 1, 1] = "Задача еще не решена";
+                }
+                ws.Columns.AutoFit();
+                ws.Rows[1].Font.Bold = true;
+                ws.Rows[3].Font.Bold = true;
+                if (lastResult != null && lastResult.Success) ws.Rows[ansRow].Font.Bold = true;
+
+                wb.SaveAs(dlg.FileName);
+                MessageBox.Show("Данные успешно экспортированы в Excel!", "Успех", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Ошибка экспорта: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (ws != null) Marshal.ReleaseComObject(ws);
+                if (wb != null) { wb.Close(false); Marshal.ReleaseComObject(wb); }
+                if (app != null) { app.Quit(); Marshal.ReleaseComObject(app); }
+                GC.Collect(); GC.WaitForPendingFinalizers();
+            }
         }
     }
 }
