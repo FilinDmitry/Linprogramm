@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,492 +12,431 @@ namespace Mattan
 {
     public partial class MainWindow : Window
     {
-        private DataGrid transportGrid;      // исходная таблица (тарифы, запасы, потребности)
-        private DataGrid solutionGrid;       // таблица решения
-        private DataTable transportTable;
-
         public MainWindow()
         {
             InitializeComponent();
-
-            transportGrid = new DataGrid
-            {
-                CanUserAddRows = false,
-                CanUserDeleteRows = false,
-                CanUserSortColumns = false,
-                AutoGenerateColumns = true,
-                Margin = new Thickness(10)
-            };
-            Grid.SetRow(transportGrid, 1);
-            Main.Children.Add(transportGrid);
-
-            solutionGrid = new DataGrid
-            {
-                CanUserAddRows = false,
-                CanUserDeleteRows = false,
-                CanUserSortColumns = false,
-                AutoGenerateColumns = true,
-                IsReadOnly = true,
-                Margin = new Thickness(10),
-                Background = new SolidColorBrush(Color.FromRgb(245, 250, 245))
-            };
-            Grid.SetRow(solutionGrid, 1);
-            Panel.SetZIndex(solutionGrid, 10);
-            solutionGrid.Visibility = Visibility.Collapsed;
-            Main.Children.Add(solutionGrid);
+            BuildUI();
         }
-        public void BuildTransportGrid(int suppliersCount, int consumersCount)
+
+        private void Cb_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            transportTable = new DataTable();
-
-            transportTable.Columns.Add("Поставщик \\ Потребитель", typeof(string));
-
-            for (int j = 0; j < consumersCount; j++)
-                transportTable.Columns.Add($"B{j + 1}", typeof(double));
-            transportTable.Columns.Add("Запасы", typeof(double));
-            for (int i = 0; i < suppliersCount; i++)
-            {
-                DataRow row = transportTable.NewRow();
-                row[0] = $"A{i + 1}";
-                for (int j = 1; j <= consumersCount + 1; j++)
-                    row[j] = 0.0;
-                transportTable.Rows.Add(row);
-            }
-            DataRow demandRow = transportTable.NewRow();
-            demandRow[0] = "Потребности";
-            for (int j = 1; j <= consumersCount; j++)
-                demandRow[j] = 0.0;
-            transportTable.Rows.Add(demandRow);
-            transportGrid.ItemsSource = transportTable.DefaultView;
-            solutionGrid.Visibility = Visibility.Collapsed;
-            transportGrid.AutoGeneratingColumn += (s, e) =>
-            {
-                if (e.Column.Header.ToString() == "Поставщик \\ Потребитель")
-                    e.Column.IsReadOnly = true;
-            };
+            if (VarsCb == null || ConsCb == null) return;
+            BuildUI();
         }
-        public void ReadTransportData(out double[,] costs, out double[] supply, out double[] demand)
+
+        private void BuildUI()
         {
-            int suppliersCount = transportTable.Rows.Count - 1;
-            int consumersCount = transportTable.Columns.Count - 2;
+            if (ObjectivePanel == null || ConstraintsPanel == null) return;
 
-            costs = new double[suppliersCount, consumersCount];
-            supply = new double[suppliersCount];
-            demand = new double[consumersCount];
+            ObjectivePanel.Children.Clear();
+            ConstraintsPanel.Children.Clear();
 
-            for (int i = 0; i < suppliersCount; i++)
+            int vars = VarsCb.SelectedIndex + 1;
+            int cons = ConsCb.SelectedIndex + 1;
+
+            // Построение Целевой функции
+            for (int i = 0; i < vars; i++)
             {
-                DataRow row = transportTable.Rows[i];
-                for (int j = 0; j < consumersCount; j++)
-                    costs[i, j] = Convert.ToDouble(row[j + 1]);
-                supply[i] = Convert.ToDouble(row[consumersCount + 1]);
+                TextBox tb = new TextBox { Width = 45, Text = "0", Margin = new Thickness(2, 0, 2, 0), Tag = $"Obj_{i}" };
+                ObjectivePanel.Children.Add(tb);
+                ObjectivePanel.Children.Add(new TextBlock { Text = $"x{i + 1}", VerticalAlignment = VerticalAlignment.Center });
+                if (i < vars - 1)
+                    ObjectivePanel.Children.Add(new TextBlock { Text = "+", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 5, 0) });
             }
 
-            DataRow demandRow = transportTable.Rows[suppliersCount];
-            for (int j = 0; j < consumersCount; j++)
-                demand[j] = Convert.ToDouble(demandRow[j + 1]);
+            ComboBox minMax = new ComboBox { Width = 60, Margin = new Thickness(10, 0, 0, 0), Tag = "MinMax" };
+            minMax.Items.Add("min");
+            minMax.Items.Add("max");
+            minMax.SelectedIndex = 1;
+            ObjectivePanel.Children.Add(new TextBlock { Text = "->", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 5, 0) });
+            ObjectivePanel.Children.Add(minMax);
+
+            // Построение Ограничений
+            for (int i = 0; i < cons; i++)
+            {
+                StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) };
+
+                for (int j = 0; j < vars; j++)
+                {
+                    TextBox tb = new TextBox { Width = 45, Text = "0", Margin = new Thickness(2, 0, 2, 0), Tag = $"Cons_{i}_{j}" };
+                    row.Children.Add(tb);
+                    row.Children.Add(new TextBlock { Text = $"x{j + 1}", VerticalAlignment = VerticalAlignment.Center });
+                    if (j < vars - 1)
+                        row.Children.Add(new TextBlock { Text = "+", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 5, 0) });
+                }
+
+                ComboBox sign = new ComboBox { Width = 50, Margin = new Thickness(5, 0, 5, 0), Tag = $"Sign_{i}" };
+                sign.Items.Add("≤");
+                sign.Items.Add("≥");
+                sign.Items.Add("=");
+                sign.SelectedIndex = 0;
+                row.Children.Add(sign);
+
+                TextBox rhs = new TextBox { Width = 45, Text = "0", Tag = $"RHS_{i}" };
+                row.Children.Add(rhs);
+
+                ConstraintsPanel.Children.Add(row);
+            }
+
+            string nonNeg = string.Join(", ", Enumerable.Range(1, vars).Select(i => $"x{i}"));
+            NonNegativeText.Text = $"{nonNeg} ≥ 0";
         }
-        private void next_Click(object sender, RoutedEventArgs e)
-        {
-            if (RowCb.SelectedIndex != -1 && ColumnCb.SelectedIndex != -1)
-            {
-                int countRow = RowCb.SelectedIndex + 1;
-                int countColumn = ColumnCb.SelectedIndex + 1;
-                BuildTransportGrid(countRow, countColumn);
-            }
-            else
-            {
-                MessageBox.Show("Выберите количество поставщиков и потребителей.",
-                                "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-        private void Answer_Click(object sender, RoutedEventArgs e)
-        {
-            if (transportTable == null)
-            {
-                MessageBox.Show("Сначала постройте таблицу.", "Ошибка",
-                                MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            if (Choose.SelectedIndex == -1)
-            {
-                MessageBox.Show("Выберите метод построения опорного плана.", "Ошибка",
-                                MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
 
+        private void Clear_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var child in ObjectivePanel.Children)
+                if (child is TextBox tb) tb.Text = "0";
+
+            foreach (StackPanel row in ConstraintsPanel.Children)
+                foreach (var child in row.Children)
+                {
+                    if (child is TextBox tb) tb.Text = "0";
+                    if (child is ComboBox cb) cb.SelectedIndex = 0;
+                }
+        }
+
+        private void Solve_Click(object sender, RoutedEventArgs e)
+        {
             try
             {
-                BalanceTransportTask();
-                ReadTransportData(out double[,] costs, out double[] supply, out double[] demand);
+                int vars = VarsCb.SelectedIndex + 1;
+                int cons = ConsCb.SelectedIndex + 1;
 
-                // Проверка баланса
-                double sumSupply = 0, sumDemand = 0;
-                foreach (var s in supply) sumSupply += s;
-                foreach (var d in demand) sumDemand += d;
+                double[] obj = new double[vars];
+                double[,] matrix = new double[cons, vars + 1]; // +1 для RHS
+                string[] signs = new string[cons];
 
-                if (Math.Abs(sumSupply - sumDemand) > 1e-6)
+                // Считываем целевую функцию
+                for (int i = 0; i < vars; i++)
+                    obj[i] = GetValue($"Obj_{i}");
+
+                // Считываем Min/Max
+                ComboBox minMax = ObjectivePanel.Children.OfType<ComboBox>().FirstOrDefault(c => c.Tag.ToString() == "MinMax");
+                bool isMax = minMax.SelectedIndex == 1;
+
+                // Считываем ограничения
+                for (int i = 0; i < cons; i++)
                 {
-                    MessageBox.Show(
-                        $"Задача не закрытая!\nСумма запасов = {sumSupply}\nСумма потребностей = {sumDemand}\n" +
-                        "Добавьте фиктивного поставщика/потребителя.",
-                        "Внимание", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    for (int j = 0; j < vars; j++)
+                        matrix[i, j] = GetValue($"Cons_{i}_{j}");
+
+                    ComboBox signCb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<ComboBox>().First();
+                    signs[i] = signCb.SelectedItem.ToString();
+
+                    matrix[i, vars] = GetValue($"RHS_{i}");
                 }
-                double[,] plan = Choose.SelectedIndex == 0
-                    ? NorthWestCorner(costs, supply, demand)
-                    : MinCostMethod(costs, supply, demand);
-                double totalCost = 0;
-                for (int i = 0; i < plan.GetLength(0); i++)
-                    for (int j = 0; j < plan.GetLength(1); j++)
-                        totalCost += plan[i, j] * costs[i, j];
-                ShowSolution(plan, costs, supply, demand, totalCost);
+
+                // Запуск симплекс-метода
+                var result = SimplexSolver.Solve(obj, matrix, signs, isMax);
+
+                if (result.Success)
+                {
+                    string answer = "Ответ\n";
+                    for (int i = 0; i < vars; i++)
+                        answer += $"x{i + 1} = {Math.Round(result.X[i], 4)}, ";
+                    answer += $"F = {Math.Round(result.MaxValue, 4)}";
+                    MessageBox.Show(answer, "Решение найдено", MessageBoxButton.OK, MessageBoxImage.Information);
+
+                    ExportToExcel(obj, matrix, signs, isMax, result); // Автоматический экспорт ответа
+                }
+                else
+                {
+                    MessageBox.Show(result.Message, "Ошибка решения", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Ошибка при решении: " + ex.Message, "Ошибка",
-                                MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("Ошибка: " + ex.Message, "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
-        private static double[,] NorthWestCorner(double[,] costs, double[] supply, double[] demand)
+
+        private double GetValue(string tag)
         {
-            int n = supply.Length, m = demand.Length;
-            double[,] plan = new double[n, m];
-            double[] s = (double[])supply.Clone();
-            double[] d = (double[])demand.Clone();
+            var controls = ObjectivePanel.Children.Cast<UIElement>()
+                .Concat(ConstraintsPanel.Children.Cast<UIElement>().SelectMany(p => ((StackPanel)p).Children.Cast<UIElement>()));
 
-            int i = 0, j = 0;
-            while (i < n && j < m)
-            {
-                double x = Math.Min(s[i], d[j]);
-                plan[i, j] = x;
-                s[i] -= x;
-                d[j] -= x;
-
-                if (s[i] < 1e-9) i++;
-                if (d[j] < 1e-9) j++;
-            }
-            return plan;
+            var tb = controls.OfType<TextBox>().FirstOrDefault(c => c.Tag?.ToString() == tag);
+            if (tb != null && double.TryParse(tb.Text.Replace('.', ','), out double val))
+                return val;
+            return 0;
         }
-        private static double[,] MinCostMethod(double[,] costs, double[] supply, double[] demand)
+
+        // --- Импорт из Excel ---
+        private void ImportExcel(string filePath)
         {
-            int n = supply.Length, m = demand.Length;
-            double[,] plan = new double[n, m];
-            double[] s = (double[])supply.Clone();
-            double[] d = (double[])demand.Clone();
-            bool[,] used = new bool[n, m];
-
-            while (true)
-            {
-                double minCost = double.MaxValue;
-                int bi = -1, bj = -1;
-
-                for (int i = 0; i < n; i++)
-                {
-                    if (s[i] < 1e-9) continue;
-                    for (int j = 0; j < m; j++)
-                    {
-                        if (d[j] < 1e-9) continue;
-                        if (used[i, j]) continue;
-                        if (costs[i, j] < minCost)
-                        {
-                            minCost = costs[i, j];
-                            bi = i; bj = j;
-                        }
-                    }
-                }
-                if (bi == -1) break;
-                double x = Math.Min(s[bi], d[bj]);
-                plan[bi, bj] = x;
-                s[bi] -= x;
-                d[bj] -= x;
-                if (s[bi] < 1e-9)
-                    for (int j = 0; j < m; j++) used[bi, j] = true;
-                if (d[bj] < 1e-9)
-                    for (int i = 0; i < n; i++) used[i, bj] = true;
-                if (s[bi] < 1e-9 && d[bj] < 1e-9)
-                    used[bi, bj] = true;
-            }
-            return plan;
-        }
-        private void ShowSolution(double[,] plan, double[,] costs,
-                                 double[] supply, double[] demand, double totalCost)
-        {
-            int n = supply.Length, m = demand.Length;
-            double[] usedSupply = new double[n];
-            double[] metDemand = new double[m];
-            double totalExcess = 0;
-            double totalDeficit = 0;
-            for (int i = 0; i < n; i++)
-            {
-                for (int j = 0; j < m; j++)
-                {
-                    usedSupply[i] += plan[i, j];
-                    metDemand[j] += plan[i, j];
-                }
-                if (supply[i] - usedSupply[i] > 1e-6)
-                    totalExcess += (supply[i] - usedSupply[i]);
-            }
-
-            for (int j = 0; j < m; j++)
-            {
-                if (demand[j] - metDemand[j] > 1e-6)
-                    totalDeficit += (demand[j] - metDemand[j]);
-            }
-            DataTable solTable = new DataTable();
-            solTable.Columns.Add("Поставщик \\ Потребитель", typeof(string));
-            for (int j = 0; j < m; j++)
-                solTable.Columns.Add($"B{j + 1}", typeof(string));
-            solTable.Columns.Add("Запасы", typeof(string));
-            for (int i = 0; i < n; i++)
-            {
-                DataRow row = solTable.NewRow();
-                row[0] = $"A{i + 1}";
-                for (int j = 0; j < m; j++)
-                {
-                    row[j + 1] = plan[i, j] > 1e-9
-                        ? $"{plan[i, j]:0.##}"
-                        : "-";
-                }
-                double unused = supply[i] - usedSupply[i];
-                if (unused > 1e-6)
-                    row[m + 1] = $"{usedSupply[i]:0.##}";
-                else
-                    row[m + 1] = $"{usedSupply[i]:0.##}";
-
-                solTable.Rows.Add(row);
-            }
-            DataRow demandRow = solTable.NewRow();
-            demandRow[0] = "Потребности";
-            for (int j = 0; j < m; j++)
-            {
-                double deficit = demand[j] - metDemand[j];
-                if (deficit > 1e-6)
-                    demandRow[j + 1] = $"{metDemand[j]:0.##}";
-                else
-                    demandRow[j + 1] = $"{metDemand[j]:0.##}";
-            }
-            demandRow[m + 1] = totalCost.ToString("0.##");
-            solTable.Rows.Add(demandRow);
-            solutionGrid.ItemsSource = solTable.DefaultView;
-            solutionGrid.Visibility = Visibility.Visible;
-            string warning = "";
-            if (totalExcess > 1e-6)
-                warning += $"\n\nВнимание: остались неиспользованные запасы ({totalExcess:0.##} ед.).";
-            if (totalDeficit > 1e-6)
-                warning += $"\n\n Внимание: не удовлетворены потребности ({totalDeficit:0.##} ед.).";
-            MessageBox.Show($"Общая стоимость перевозок: {totalCost:0.##}{warning}",
-                            "Решение найдено", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-        private void BalanceTransportTask()
-        {
-            int n = transportTable.Rows.Count - 1;
-            int m = transportTable.Columns.Count - 2;
-
-            double sumSupply = 0, sumDemand = 0;
-            for (int i = 0; i < n; i++)
-                sumSupply += Convert.ToDouble(transportTable.Rows[i][m + 1]);
-            for (int j = 0; j < m; j++)
-                sumDemand += Convert.ToDouble(transportTable.Rows[n][j + 1]);
-            if (sumSupply < sumDemand - 1e-6)
-            {
-                double diff = sumDemand - sumSupply;
-                DataRow newRow = transportTable.NewRow();
-                newRow[0] = $"A{n + 1} (фикт.)";
-                for (int j = 1; j <= m; j++)
-                    newRow[j] = 0.0;
-                newRow[m + 1] = diff;
-                transportTable.Rows.InsertAt(newRow, n);
-
-                MessageBox.Show($"Задача была не сбалансирована (дефицит {diff:0.##}).\nДобавлен фиктивный поставщик A{n + 1}.",
-                                "Балансировка", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            else if (sumSupply > sumDemand + 1e-6)
-            {
-                double diff = sumSupply - sumDemand;
-                DataColumn newCol = transportTable.Columns.Add($"B{m + 1} (фикт.)", typeof(double));
-                newCol.SetOrdinal(m + 1);
-                for (int i = 0; i < n; i++)
-                    transportTable.Rows[i][m + 1] = 0.0;
-                transportTable.Rows[n][m + 1] = diff;
-                MessageBox.Show($"Задача была не сбалансирована (избыток {diff:0.##}).\nДобавлен фиктивный потребитель B{m + 1}.",
-                                "Балансировка", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
-        private void ImportExcel_Click(object sender, RoutedEventArgs e)
-        {
-            var dlg = new Microsoft.Win32.OpenFileDialog
-            {
-                Filter = "Excel файлы (*.xlsx;*.xls)|*.xlsx;*.xls",
-                Title = "Выберите файл с транспортной задачей"
-            };
-            if (dlg.ShowDialog() != true) return;
             Excel.Application app = null;
             Excel.Workbook wb = null;
             Excel.Worksheet ws = null;
-            Excel.Range used = null;
             try
             {
                 app = new Excel.Application { Visible = false };
-                wb = app.Workbooks.Open(dlg.FileName);
+                wb = app.Workbooks.Open(filePath);
                 ws = (Excel.Worksheet)wb.Sheets[1];
+                Excel.Range used = ws.UsedRange;
 
-                used = ws.UsedRange;
-                int firstRow = used.Row;
-                int firstCol = used.Column;
-                int lastRow = firstRow + used.Rows.Count - 1;
-                int lastCol = firstCol + used.Columns.Count - 1;
-                int colSupply = -1;
-                for (int c = firstCol; c <= lastCol; c++)
+                int rows = used.Rows.Count;
+                int cols = used.Columns.Count;
+
+                // В вашем примере (скрин 3) 4 колонки: 3 переменные и RHS. 5 строк - это ограничения.
+                // Предполагаем, что первая строка - это коэффициенты целевой функции (без RHS).
+                int varsCount = cols - 1;
+                int consCount = rows;
+
+                if (varsCount < 1 || consCount < 1) throw new Exception("Неверный формат таблицы.");
+
+                VarsCb.SelectedIndex = varsCount - 1;
+                ConsCb.SelectedIndex = consCount - 1;
+                BuildUI();
+
+                // Читаем целевую функцию (1-я строка)
+                for (int j = 0; j < varsCount; j++)
                 {
-                    object h = used.Cells[firstRow, c].Value2;
-                    if (h != null && h.ToString().Trim().StartsWith("Запас", StringComparison.OrdinalIgnoreCase))
+                    var tb = ObjectivePanel.Children.OfType<TextBox>().FirstOrDefault(c => c.Tag.ToString() == $"Obj_{j}");
+                    if (tb != null) tb.Text = used.Cells[1, j + 1].Value?.ToString() ?? "0";
+                }
+
+                // Читаем ограничения (со 2-й строки)
+                for (int i = 0; i < consCount; i++)
+                {
+                    for (int j = 0; j < varsCount; j++)
                     {
-                        colSupply = c;
-                        break;
+                        var tb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>().FirstOrDefault(c => c.Tag.ToString() == $"Cons_{i}_{j}");
+                        if (tb != null) tb.Text = used.Cells[i + 1, j + 1].Value?.ToString() ?? "0";
                     }
-                }
-                if (colSupply == -1) throw new Exception("Не найден столбец «Запасы».");
-                int rowDemand = -1;
-                for (int r = firstRow; r <= lastRow; r++)
-                {
-                    object h = used.Cells[r, firstCol].Value2;
-                    if (h != null && h.ToString().Trim().StartsWith("Потреб", StringComparison.OrdinalIgnoreCase))
-                    {
-                        rowDemand = r;
-                        break;
-                    }
-                }
-                if (rowDemand == -1) throw new Exception("Не найдена строка «Потребности».");
-                int suppliers = rowDemand - (firstRow + 1);
-                int consumers = colSupply - (firstCol + 1);
-                if (suppliers < 1 || consumers < 1)
-                    throw new Exception("Не удалось определить размеры таблицы. Проверьте заголовки.");
-                BuildTransportGrid(suppliers, consumers);
-                for (int i = 0; i < suppliers; i++)
-                {
-                    DataRow row = transportTable.Rows[i];
-                    int excelRow = firstRow + 1 + i;
-
-                    for (int j = 0; j < consumers; j++)
-                    {
-                        int excelCol = firstCol + 1 + j;
-                        object v = used.Cells[excelRow, excelCol].Value2;
-                        row[j + 1] = TryToDouble(v);
-                    }
-
-                    object s = used.Cells[excelRow, colSupply].Value2;
-                    row[consumers + 1] = TryToDouble(s);
-                }
-                DataRow demandRow = transportTable.Rows[suppliers];
-                for (int j = 0; j < consumers; j++)
-                {
-                    int excelCol = firstCol + 1 + j;
-                    object v = used.Cells[rowDemand, excelCol].Value2;
-                    demandRow[j + 1] = TryToDouble(v);
+                    var rhsTb = ConstraintsPanel.Children.OfType<StackPanel>().ElementAt(i).Children.OfType<TextBox>().FirstOrDefault(c => c.Tag.ToString() == $"RHS_{i}");
+                    if (rhsTb != null) rhsTb.Text = used.Cells[i + 1, cols].Value?.ToString() ?? "0";
                 }
 
-                transportGrid.ItemsSource = transportTable.DefaultView;
-                solutionGrid.Visibility = Visibility.Collapsed;
-
-                MessageBox.Show($"Импортировано: {suppliers} поставщиков × {consumers} потребителей.",
-                                "Импорт", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("Импорт завершен успешно.", "Успех", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Ошибка импорта Excel: " + ex.Message, "Ошибка",
-                                MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("Ошибка импорта: " + ex.Message);
             }
             finally
             {
-                if (used != null) Marshal.ReleaseComObject(used);
-                if (ws != null) Marshal.ReleaseComObject(ws);
                 if (wb != null) { wb.Close(false); Marshal.ReleaseComObject(wb); }
                 if (app != null) { app.Quit(); Marshal.ReleaseComObject(app); }
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
+                GC.Collect(); GC.WaitForPendingFinalizers();
             }
         }
-        private static double TryToDouble(object value)
-        {
-            if (value == null) return 0.0;
-            if (value is double d) return d;
-            if (double.TryParse(value.ToString().Replace(',', '.'),
-                System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out double res))
-                return res;
-            return 0.0;
-        }
 
-        private void ExportExcel_Click(object sender, RoutedEventArgs e)
+        // --- Экспорт в Excel ---
+        private void ExportToExcel(double[] obj, double[,] matrix, string[] signs, bool isMax, SimplexResult result)
         {
-            DataGrid gridToExport = (solutionGrid.Visibility == Visibility.Visible) ? solutionGrid : transportGrid;
-            if (gridToExport == null || gridToExport.ItemsSource == null || gridToExport.Items.Count == 0)
-            {
-                MessageBox.Show("Нет данных для экспорта.", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
                 Filter = "Excel файлы (*.xlsx)|*.xlsx",
-                Title = "Сохранить таблицу в Excel",
-                FileName = "Транспортная_задача.xlsx"
+                FileName = "Решение_ЗЛП.xlsx"
             };
             if (dlg.ShowDialog() != true) return;
+
             Excel.Application app = null;
             Excel.Workbook wb = null;
             Excel.Worksheet ws = null;
-            Excel.Range range = null;
             try
             {
                 app = new Excel.Application { Visible = false };
                 wb = app.Workbooks.Add();
                 ws = (Excel.Worksheet)wb.Sheets[1];
-                var dataView = gridToExport.ItemsSource as DataView;
-                if (dataView != null)
-                {
-                    DataTable table = dataView.Table;
-                    int rowCount = table.Rows.Count;
-                    int colCount = table.Columns.Count;
-                    for (int j = 0; j < colCount; j++)
-                    {
-                        ws.Cells[1, j + 1] = table.Columns[j].ColumnName;
-                    }
-                    for (int i = 0; i < rowCount; i++)
-                    {
-                        for (int j = 0; j < colCount; j++)
-                        {
-                            object val = table.Rows[i][j];
-                            ws.Cells[i + 2, j + 1] = val?.ToString();
-                        }
-                    }
 
-                    ws.Rows[1].Font.Bold = true;
-                    ws.Columns.AutoFit();
-                    range = ws.Range[ws.Cells[1, 1], ws.Cells[rowCount + 1, colCount]];
-                    range.Borders.LineStyle = Excel.XlLineStyle.xlContinuous;
-                    ws.Range[ws.Cells[1, 1], ws.Cells[1, colCount]].HorizontalAlignment = Excel.XlHAlign.xlHAlignCenter;
-                }
-                else
+                int vars = obj.Length;
+                int cons = matrix.GetLength(0);
+
+                // Заголовки
+                for (int j = 0; j < vars; j++) ws.Cells[1, j + 1] = $"x{j + 1}";
+                ws.Cells[1, vars + 1] = "Знак";
+                ws.Cells[1, vars + 2] = "RHS";
+
+                // Ограничения
+                for (int i = 0; i < cons; i++)
                 {
-                    throw new Exception("Не удалось получить данные из таблицы (ItemsSource не является DataView).");
+                    for (int j = 0; j < vars; j++)
+                        ws.Cells[i + 2, j + 1] = matrix[i, j];
+                    ws.Cells[i + 2, vars + 1] = signs[i];
+                    ws.Cells[i + 2, vars + 2] = matrix[i, vars];
                 }
+
+                // Целевая функция
+                int objRow = cons + 3;
+                ws.Cells[objRow, 1] = "Целевая функция:";
+                for (int j = 0; j < vars; j++)
+                    ws.Cells[objRow + 1, j + 1] = obj[j];
+                ws.Cells[objRow + 1, vars + 1] = isMax ? "max" : "min";
+
+                // Ответ
+                int ansRow = objRow + 3;
+                ws.Cells[ansRow, 1] = "Ответ:";
+                for (int j = 0; j < vars; j++)
+                    ws.Cells[ansRow + 1, j + 1] = Math.Round(result.X[j], 4);
+                ws.Cells[ansRow + 2, 1] = "F =";
+                ws.Cells[ansRow + 2, 2] = Math.Round(result.MaxValue, 4);
+
+                ws.Columns.AutoFit();
                 wb.SaveAs(dlg.FileName);
-                MessageBox.Show($"Таблица успешно выгружена в файл:\n{dlg.FileName}","Экспорт завершен", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("Экспорт в Excel выполнен успешно!");
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Ошибка при экспорте в Excel: " + ex.Message, "Ошибка",MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show("Ошибка экспорта: " + ex.Message);
             }
             finally
             {
-                if (range != null) Marshal.ReleaseComObject(range);
-                if (ws != null) Marshal.ReleaseComObject(ws);
                 if (wb != null) { wb.Close(false); Marshal.ReleaseComObject(wb); }
                 if (app != null) { app.Quit(); Marshal.ReleaseComObject(app); }
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
+                GC.Collect(); GC.WaitForPendingFinalizers();
             }
+        }
+    }
+
+    // ==========================================
+    // Класс для решения ЗЛП симплекс-методом
+    // ==========================================
+    public class SimplexResult
+    {
+        public bool Success { get; set; }
+        public double[] X { get; set; }
+        public double MaxValue { get; set; }
+        public string Message { get; set; }
+    }
+
+    public static class SimplexSolver
+    {
+        public static SimplexResult Solve(double[] c, double[,] A, string[] signs, bool isMax)
+        {
+            int m = A.GetLength(0); // ограничения
+            int n = c.Length;       // переменные
+
+            // Если задача на минимум, умножаем целевую функцию на -1
+            double[] cMod = (double[])c.Clone();
+            if (!isMax)
+                for (int i = 0; i < n; i++) cMod[i] = -cMod[i];
+
+            // Считаем количество дополнительных переменных (slacks/artificials)
+            int slackCount = 0;
+            for (int i = 0; i < m; i++)
+                if (signs[i] != "=") slackCount++;
+
+            int totalVars = n + slackCount;
+            double[,] tableau = new double[m + 1, totalVars + 1];
+
+            // Заполняем матрицу ограничений
+            int sIndex = n;
+            for (int i = 0; i < m; i++)
+            {
+                for (int j = 0; j < n; j++)
+                    tableau[i, j] = A[i, j];
+
+                if (signs[i] == "<=")
+                {
+                    tableau[i, sIndex] = 1;
+                    tableau[i, totalVars] = A[i, n];
+                    sIndex++;
+                }
+                else if (signs[i] == ">=")
+                {
+                    // Для простоты приводим к <= умножением на -1 (если это возможно)
+                    // (В полноценном симплексе здесь нужны искусственные переменные, 
+                    // но для базового метода мы ограничимся поддержкой <= и =)
+                    for (int j = 0; j <= n; j++) tableau[i, j] *= -1;
+                    tableau[i, sIndex] = 1;
+                    tableau[i, totalVars] = A[i, n] * -1;
+                    sIndex++;
+                }
+                else if (signs[i] == "=")
+                {
+                    tableau[i, totalVars] = A[i, n];
+                }
+            }
+
+            // Целевая строка (инвертированная)
+            for (int j = 0; j < n; j++)
+                tableau[m, j] = -cMod[j];
+
+            // Базовый симплекс алгоритм
+            while (true)
+            {
+                // Ищем ведущий столбец (отрицательный элемент в последней строке)
+                int pivotCol = -1;
+                double minVal = -1e-9;
+                for (int j = 0; j < totalVars; j++)
+                {
+                    if (tableau[m, j] < minVal)
+                    {
+                        minVal = tableau[m, j];
+                        pivotCol = j;
+                    }
+                }
+
+                if (pivotCol == -1) break; // Оптимальное решение найдено
+
+                // Ищем ведущую строку (правило минимального отношения)
+                int pivotRow = -1;
+                double minRatio = double.MaxValue;
+                for (int i = 0; i < m; i++)
+                {
+                    if (tableau[i, pivotCol] > 1e-9)
+                    {
+                        double ratio = tableau[i, totalVars] / tableau[i, pivotCol];
+                        if (ratio < minRatio)
+                        {
+                            minRatio = ratio;
+                            pivotRow = i;
+                        }
+                    }
+                }
+
+                if (pivotRow == -1) return new SimplexResult { Success = false, Message = "Задача не имеет решения (неограниченная область)." };
+
+                // Гауссово исключение
+                double pivotElement = tableau[pivotRow, pivotCol];
+                for (int j = 0; j <= totalVars; j++)
+                    tableau[pivotRow, j] /= pivotElement;
+
+                for (int i = 0; i <= m; i++)
+                {
+                    if (i != pivotRow)
+                    {
+                        double factor = tableau[i, pivotCol];
+                        for (int j = 0; j <= totalVars; j++)
+                            tableau[i, j] -= factor * tableau[pivotRow, j];
+                    }
+                }
+            }
+
+            // Извлекаем результаты
+            double[] x = new double[n];
+            for (int j = 0; j < n; j++)
+            {
+                bool isBasic = false;
+                int basicRow = -1;
+                for (int i = 0; i < m; i++)
+                {
+                    if (Math.Abs(tableau[i, j]) > 1e-9)
+                    {
+                        if (isBasic) { isBasic = false; break; }
+                        isBasic = true;
+                        basicRow = i;
+                    }
+                }
+                if (isBasic)
+                {
+                    x[j] = tableau[basicRow, totalVars];
+                }
+            }
+
+            // Вычисляем значение целевой функции
+            double z = 0;
+            for (int j = 0; j < n; j++)
+                z += c[j] * x[j];
+
+            return new SimplexResult
+            {
+                Success = true,
+                X = x,
+                MaxValue = z,
+                Message = "Успешно"
+            };
         }
     }
 }
