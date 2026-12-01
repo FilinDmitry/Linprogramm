@@ -244,8 +244,8 @@ namespace Mattan
             DataTable solTable = new DataTable();
             solTable.Columns.Add("Поставщик \\ Потребитель", typeof(string));
             for (int j = 0; j < m; j++)
-                solTable.Columns.Add($"B{j + 1} (c={costs[0, j]:0.##})", typeof(string));
-            solTable.Columns.Add("Запасы (Исп / Всего)", typeof(string));
+                solTable.Columns.Add($"B{j + 1}", typeof(string));
+            solTable.Columns.Add("Запасы", typeof(string));
             for (int i = 0; i < n; i++)
             {
                 DataRow row = solTable.NewRow();
@@ -258,9 +258,9 @@ namespace Mattan
                 }
                 double unused = supply[i] - usedSupply[i];
                 if (unused > 1e-6)
-                    row[m + 1] = $"{usedSupply[i]:0.##} / {supply[i]:0.##} (ост. {unused:0.##})";
+                    row[m + 1] = $"{usedSupply[i]:0.##}";
                 else
-                    row[m + 1] = $"{usedSupply[i]:0.##}    / {supply[i]:0.##}";
+                    row[m + 1] = $"{usedSupply[i]:0.##}";
 
                 solTable.Rows.Add(row);
             }
@@ -424,6 +424,78 @@ namespace Mattan
                 System.Globalization.CultureInfo.InvariantCulture, out double res))
                 return res;
             return 0.0;
+        }
+
+        private void ExportExcel_Click(object sender, RoutedEventArgs e)
+        {
+            DataGrid gridToExport = (solutionGrid.Visibility == Visibility.Visible) ? solutionGrid : transportGrid;
+            if (gridToExport == null || gridToExport.ItemsSource == null || gridToExport.Items.Count == 0)
+            {
+                MessageBox.Show("Нет данных для экспорта.", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Excel файлы (*.xlsx)|*.xlsx",
+                Title = "Сохранить таблицу в Excel",
+                FileName = "Транспортная_задача.xlsx"
+            };
+            if (dlg.ShowDialog() != true) return;
+            Excel.Application app = null;
+            Excel.Workbook wb = null;
+            Excel.Worksheet ws = null;
+            Excel.Range range = null;
+            try
+            {
+                app = new Excel.Application { Visible = false };
+                wb = app.Workbooks.Add();
+                ws = (Excel.Worksheet)wb.Sheets[1];
+                var dataView = gridToExport.ItemsSource as DataView;
+                if (dataView != null)
+                {
+                    DataTable table = dataView.Table;
+                    int rowCount = table.Rows.Count;
+                    int colCount = table.Columns.Count;
+                    for (int j = 0; j < colCount; j++)
+                    {
+                        ws.Cells[1, j + 1] = table.Columns[j].ColumnName;
+                    }
+                    for (int i = 0; i < rowCount; i++)
+                    {
+                        for (int j = 0; j < colCount; j++)
+                        {
+                            object val = table.Rows[i][j];
+                            ws.Cells[i + 2, j + 1] = val?.ToString();
+                        }
+                    }
+
+                    ws.Rows[1].Font.Bold = true;
+                    ws.Columns.AutoFit();
+                    range = ws.Range[ws.Cells[1, 1], ws.Cells[rowCount + 1, colCount]];
+                    range.Borders.LineStyle = Excel.XlLineStyle.xlContinuous;
+                    ws.Range[ws.Cells[1, 1], ws.Cells[1, colCount]].HorizontalAlignment = Excel.XlHAlign.xlHAlignCenter;
+                }
+                else
+                {
+                    throw new Exception("Не удалось получить данные из таблицы (ItemsSource не является DataView).");
+                }
+                wb.SaveAs(dlg.FileName);
+                MessageBox.Show($"Таблица успешно выгружена в файл:\n{dlg.FileName}","Экспорт завершен", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Ошибка при экспорте в Excel: " + ex.Message, "Ошибка",MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (range != null) Marshal.ReleaseComObject(range);
+                if (ws != null) Marshal.ReleaseComObject(ws);
+                if (wb != null) { wb.Close(false); Marshal.ReleaseComObject(wb); }
+                if (app != null) { app.Quit(); Marshal.ReleaseComObject(app); }
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
         }
     }
 }

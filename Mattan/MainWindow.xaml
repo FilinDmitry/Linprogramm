@@ -52,16 +52,19 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Button MaxHeight="50" Grid.Column="0" VerticalAlignment="Center"
                 Content="Импорт эксель" Margin="5,0" Click="ImportExcel_Click"/>
-            <Button Name="next" MaxHeight="50" Grid.Column="1" VerticalAlignment="Center"
+            <Button MaxHeight="50" Grid.Column="1" VerticalAlignment="Center"
+                Content="Экспорт эксель" Margin="5,0" Click="ExportExcel_Click"/>
+            <Button Name="next" MaxHeight="50" Grid.Column="2" VerticalAlignment="Center"
                 Content="Построить" Margin="5,0" Click="next_Click"/>
-            <ComboBox Name="Choose" Grid.Column="2" MaxHeight="50" VerticalAlignment="Center" Margin="5,0">
+            <ComboBox Name="Choose" Grid.Column="3" MaxHeight="50" VerticalAlignment="Center" Margin="5,0">
                 <ComboBoxItem Content="Северо-западный угол"/>
                 <ComboBoxItem Content="Наименьшего элемента"/>
             </ComboBox>
-            <Button Name="Answer" MaxHeight="50" Grid.Column="3" VerticalAlignment="Center"
+            <Button Name="Answer" MaxHeight="50" Grid.Column="4" VerticalAlignment="Center"
                 Content="Решить" Margin="5,0" Click="Answer_Click"/>
         </Grid>
     </Grid>
