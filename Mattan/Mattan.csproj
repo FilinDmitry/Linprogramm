@@ -55,8 +55,15 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
-    <Compile Include="SimplexResult.cs" />
-    <Compile Include="SimplexSolver.cs" />
+    <Compile Include="Core\SolverMatrix.cs" />
+    <Compile Include="Models\LinearProblem.cs" />
+    <Compile Include="Models\SimplexResult.cs" />
+    <Compile Include="Core\SimplexSolver.cs" />
+    <Compile Include="Services\ExcelSolutionExporter.cs" />
+    <Compile Include="Services\ExcelTaskImporter.cs" />
+    <Compile Include="UI\InputPanelBuilder.cs" />
+    <Compile Include="UI\InputReader.cs" />
+    <Compile Include="UI\ProblemInputSurface.cs" />
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>

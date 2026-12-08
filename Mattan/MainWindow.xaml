@@ -16,7 +16,6 @@
         <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,15">
             <TextBlock Text="Количество переменных:" VerticalAlignment="Center" Margin="5"/>
             <ComboBox Name="VarsCb" Width="50" SelectedIndex="2" SelectionChanged="Cb_SelectionChanged">
-                <ComboBoxItem Content="1"/>
                 <ComboBoxItem Content="2"/>
                 <ComboBoxItem Content="3"/>
                 <ComboBoxItem Content="4"/>
@@ -25,7 +24,6 @@
             </ComboBox>
             <TextBlock Text="Количество ограничений:" VerticalAlignment="Center" Margin="20,5,5,5"/>
             <ComboBox Name="ConsCb" Width="50" SelectedIndex="2" SelectionChanged="Cb_SelectionChanged">
-                <ComboBoxItem Content="1"/>
                 <ComboBoxItem Content="2"/>
                 <ComboBoxItem Content="3"/>
                 <ComboBoxItem Content="4"/>
@@ -41,19 +39,14 @@
                 <TextBlock Text="Ограничения:" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,15,0,5"/>
                 <StackPanel Name="ConstraintsPanel" HorizontalAlignment="Center"/>
 
-                <TextBlock Name="NonNegativeText" Text="x1, x2, x3 ≥ 0" HorizontalAlignment="Center" Margin="0,10"/>
             </StackPanel>
         </ScrollViewer>
-        <StackPanel Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom">
-            <ComboBox Name="MethodCb" SelectedIndex="0" Margin="5" Width="200">
-                <ComboBoxItem Content="Базовый симплекс-метод"/>
-            </ComboBox>
-        </StackPanel>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,15,0,0">
+            <Button Content="Импорт Excel" Width="110" Height="30" Margin="5" Click="ImportBtn_Click" Background="Orange"/>
+            <Button Content="Экспорт Excel" Width="110" Height="30" Margin="5" Click="ExportBtn_Click" Background="Orange"/>
             <Button Content="Очистить" Width="100" Height="30" Margin="5" Click="Clear_Click"/>
-            <Button Content="Решить" Width="100" Height="30" Margin="5" Click="Solve_Click" Background="#0078D7" Foreground="White"/>
-            <Button Content="Импорт Excel" Width="110" Height="30" Margin="5" Click="ImportBtn_Click" Background="#f0f0f0"/>
-            <Button Content="Экспорт Excel" Width="110" Height="30" Margin="5" Click="ExportBtn_Click" Background="#f0f0f0"/>
+            <Button Content="Решить" Width="100" Height="30" Margin="5" Click="Solve_Click"/>
+            
         </StackPanel>
     </Grid>
 </Window>

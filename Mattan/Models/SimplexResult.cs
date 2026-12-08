@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace Mattan
 {
-    internal class SimplexResult
+    public class SimplexResult
     {
         public bool Success { get; set; }
         public double[] X { get; set; }
